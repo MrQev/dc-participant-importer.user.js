@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DC Participant Importer
 // @namespace    dc-ogol-fill
-// @version      1.14.2
+// @version      1.14.4
 // @author       DKode
 // @homepageURL  https://github.com/MrQev/dc-participant-importer.user.js
 // @supportURL   https://github.com/MrQev/dc-participant-importer.user.js/issues
@@ -279,7 +279,7 @@
   };
 
   function toDcCountry(name) {
-    const n = (name || '').trim();
+    const n = (name || '').normalize('NFC').replace(/\s+/g, ' ').trim();
     return DC_COUNTRY_ALIASES[n.toLowerCase()] || n;
   }
 
@@ -2131,10 +2131,23 @@
     // Single attempt at opening a react-select and picking an option.
     // Returns false (without logging) on failure so the retrying wrapper
     // below can decide whether to log/retry.
+    // Closes any react-select menu left open by a previous step, so the next
+    // step never reads options from the wrong (stale) menu.
+    async function closeOpenMenus() {
+      if (!document.querySelector('.react-select__menu')) return;
+      document.activeElement?.blur?.();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await waitFor(() => !document.querySelector('.react-select__menu'), 800);
+    }
+
+    const selectedValue = (container) =>
+      (container.querySelector('.react-select__single-value')?.textContent || '').trim();
+
     async function setReactSelectAttempt(container, text) {
       const control = container.querySelector('.react-select__control');
       if (!control) return false;
 
+      await closeOpenMenus();
       fireMouseEvent(control, 'mousedown');
       fireMouseEvent(control, 'mouseup');
       control.click();
@@ -2145,19 +2158,41 @@
       input.focus();
       setNativeValue(input, text);
 
-      const menu = await waitFor(() => document.querySelector('.react-select__menu'), 2000);
+      // The menu that belongs to THIS select (rendered inside its container);
+      // document-wide only as a fallback for portalled menus.
+      const menu = await waitFor(() => container.querySelector('.react-select__menu')
+        || document.querySelector('.react-select__menu'), 2000);
       if (!menu) return false;
 
+      // Options can load slowly (country list on a slower PC / network).
       const match = await waitFor(() => {
         const options = Array.from(menu.querySelectorAll('.react-select__option'));
         return options.find((o) => o.textContent.trim().toLowerCase() === text.toLowerCase())
           || options.find((o) => o.textContent.trim().toLowerCase().includes(text.toLowerCase()));
-      }, 1500);
-      if (!match) return false;
+      }, 3000);
+      if (!match) {
+        // Clear what we typed, otherwise the text stays in the field and
+        // looks like a selected value (e.g. "Türkiye").
+        setNativeValue(input, '');
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return false;
+      }
 
-      fireMouseEvent(match, 'mousedown');
-      fireMouseEvent(match, 'mouseup');
-      match.click();
+      // Re-find the option right before clicking: the list re-renders while it
+      // filters, and a stale element can point at a different option (Team…).
+      const wanted = match.textContent.trim();
+      const fresh = Array.from(menu.querySelectorAll('.react-select__option'))
+        .find((o) => o.textContent.trim() === wanted) || match;
+      fireMouseEvent(fresh, 'mousedown');
+      fireMouseEvent(fresh, 'mouseup');
+      fresh.click();
+
+      // Verify what the select really shows now.
+      const ok = await waitFor(() => selectedValue(container) === wanted, 1500);
+      if (!ok) {
+        log(`react-select: wanted "${wanted}", field shows "${selectedValue(container) || '(empty)'}" — retrying.`);
+        return false;
+      }
       await sleep(150);
       return true;
     }
@@ -2293,7 +2328,13 @@
       log(`Setting Participant type = ${mainType}...`);
       const typeFieldForPlayer = document.querySelector('[data-test-id="jonas-field-participant-participantHasParticipantTypes"]');
       const firstTypeRow = typeFieldForPlayer?.querySelector('[data-test-id="jonas-attr-relation-participantType-container"]');
-      if (firstTypeRow) await setReactSelect(firstTypeRow, mainType);
+      if (firstTypeRow) {
+        await setReactSelect(firstTypeRow, mainType);
+        const shown = selectedValue(firstTypeRow);
+        if (shown !== mainType) {
+          log(`⚠ Participant type shows "${shown || '(empty)'}" instead of "${mainType}" — fix it manually; the Properties (First Name, Birthday…) depend on it.`);
+        }
+      }
       await sleep(200);
 
       // One participant-type row per position. Most sources give a single
@@ -2326,11 +2367,17 @@
         const countrySelectContainer = countryField?.querySelector('[data-test-id="jonas-attr-select-country-container"]');
         if (countrySelectContainer) {
           // Try the DC alias first, then the name exactly as the source had it.
-          const countryCandidates = [...new Set([toDcCountry(data.country), data.country])];
+          const dcName = toDcCountry(data.country);
+          const countryCandidates = [...new Set([dcName, data.country])];
           let countryOk = false;
           for (const c of countryCandidates) {
-            if (c !== data.country || countryCandidates.length === 1) log(`  trying "${c}"`);
+            log(`  trying "${c}"`);
             countryOk = await setReactSelect(countrySelectContainer, c);
+            // DC name failed (slow list?) — give it one more go before the source name.
+            if (!countryOk && c === dcName && c !== data.country) {
+              await sleep(800);
+              countryOk = await setReactSelect(countrySelectContainer, c);
+            }
             if (countryOk) break;
           }
           if (!countryOk) log(`Country "${data.country}" not found in DC — add it to DC_COUNTRY_ALIASES.`);
