@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DC Participant Importer
 // @namespace    dc-ogol-fill
-// @version      1.14.4
+// @version      1.14.5
 // @author       DKode
 // @homepageURL  https://github.com/MrQev/dc-participant-importer.user.js
 // @supportURL   https://github.com/MrQev/dc-participant-importer.user.js/issues
@@ -573,11 +573,17 @@
   const SURNAME_PREFIXES = ['al', 'el', 'bin', 'ben', 'ibn', 'abu', 'abd', 'abdel', 'abdul', 'ould', 'bou', 'van', 'von', 'der', 'den', 'ter', 'mc', 'mac', 'st', 'st.'];
   const ARAB_HYPHEN_PREFIX_RE = /\b(Al|El|Abd|Abdel|Abdul|Abu|Bin|Ben|Ibn|Ould|Bou)-(?=\S)/gi;
 
+  // Letters that removing diacritics (NFD) does NOT turn into plain Latin.
+  const SPECIAL_CHARS = {
+    'ß': 'ss', 'ẞ': 'SS', 'Þ': 'Th', 'þ': 'th', 'Ð': 'D', 'ð': 'd',
+    'ı': 'i', 'İ': 'I', // Turkish dotless/dotted i (Yıldız -> Yildiz)
+    'ł': 'l', 'Ł': 'L', 'đ': 'd', 'Đ': 'D', 'ø': 'o', 'Ø': 'O',
+    'æ': 'ae', 'Æ': 'Ae', 'œ': 'oe', 'Œ': 'Oe', 'ħ': 'h', 'Ħ': 'H',
+  };
+  const SPECIAL_RE = new RegExp(`[${Object.keys(SPECIAL_CHARS).join('')}]`, 'g');
+
   function normalizeNameChars(s) {
-    return (s || '')
-      .replace(/ß/g, 'ss').replace(/ẞ/g, 'SS')
-      .replace(/Þ/g, 'Th').replace(/þ/g, 'th')
-      .replace(/Ð/g, 'D').replace(/ð/g, 'd');
+    return (s || '').normalize('NFC').replace(SPECIAL_RE, (c) => SPECIAL_CHARS[c]);
   }
 
   // Arab nationality: no hyphens at all; otherwise only Arabic prefixes
@@ -2101,6 +2107,7 @@
   if (location.hostname.includes('dc.livesport.eu')
       && location.pathname.startsWith('/jsx/data/participant/detail/new')) {
     function stripDiacritics(str) {
+      str = normalizeNameChars(str);
       return (str || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
     }
 
