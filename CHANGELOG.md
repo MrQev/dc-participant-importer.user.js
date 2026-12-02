@@ -2,6 +2,9 @@
 
 Přehled změn s dopadem na uživatele. Nejnovější verze nahoře.
 
+## 1.14.5
+- Další zvláštní znaky ve jménech: ı/İ → i/I (Yıldız → Yildiz), ł → l, đ → d, ø → o, æ → ae, œ → oe, ħ → h. Platí pro formulář i Check duplicates.
+
 ## 1.14.4
 - DC formulář: každý výběr (typ, pozice, země…) se po vyplnění ověří a při neshodě zopakuje. Opraveno občasné vybrání „Team“ místo Player, kvůli kterému chyběla pole First Name a Birthday.
 
