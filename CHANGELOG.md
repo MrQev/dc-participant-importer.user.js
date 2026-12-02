@@ -2,6 +2,12 @@
 
 Přehled změn s dopadem na uživatele. Nejnovější verze nahoře.
 
+## 1.14.4
+- DC formulář: každý výběr (typ, pozice, země…) se po vyplnění ověří a při neshodě zopakuje. Opraveno občasné vybrání „Team“ místo Player, kvůli kterému chyběla pole First Name a Birthday.
+
+## 1.14.3
+- Výběr země v DC: delší čekání na seznam zemí a nepovedený pokus už nenechá v poli napsaný text (např. „Türkiye“ místo Turkey).
+
 ## 1.14.2
 - worldfootball: osoba s „Matches as referee“ se zakládá jako rozhodčí i tehdy, když má i hráčskou kariéru.
 
